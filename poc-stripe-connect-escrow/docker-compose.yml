@@ -1,0 +1,76 @@
+---
+name: stripe-poc
+services:
+  # PostgreSQL Database
+  postgres:
+    container_name: stripe-poc-postgres
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stripe_poc
+      POSTGRES_USER: stripe_poc
+      POSTGRES_PASSWORD: stripe_poc_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./apps/backend/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stripe_poc"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis for caching and sessions (optional but recommended)
+  redis:
+    container_name: stripe-poc-redis
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MailHog for local email testing (webhook notifications)
+  mailhog:
+    container_name: stripe-poc-mailhog
+    image: mailhog/mailhog:latest
+    restart: unless-stopped
+    ports:
+      - "1025:1025" # SMTP server
+      - "8025:8025" # Web UI
+    logging:
+      driver: none # Disable logs to reduce noise
+
+  # S3 Mock for file uploads (using s3ninja like Dragon project)
+  s3ninja:
+    container_name: stripe-poc-s3ninja
+    image: scireum/s3-ninja:latest
+    restart: unless-stopped
+    ports:
+      - "9000:9000"
+    volumes:
+      - s3_data:/home/sirius/data
+
+  # Stripe CLI for webhook forwarding (development)
+  stripe-cli:
+    container_name: stripe-poc-stripe-cli
+    image: stripe/stripe-cli:latest
+    restart: unless-stopped
+    command: listen --forward-to http://host.docker.internal:3000/webhooks/stripe --skip-verify
+    environment:
+      STRIPE_API_KEY: ${STRIPE_SECRET_KEY}
+      STRIPE_DEVICE_NAME: stripe-poc-docker
+    network_mode: "host"
+    profiles:
+      - stripe-webhook # Only run when needed: docker compose --profile stripe-webhook up
+
+volumes:
+  postgres_data: {}
+  redis_data: {}
+  s3_data: {}

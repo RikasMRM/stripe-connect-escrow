@@ -1,0 +1,57 @@
+---
+# Development override for docker-compose
+# Run with: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+name: stripe-poc-dev
+services:
+  # Backend - NestJS
+  backend:
+    container_name: stripe-poc-backend
+    build:
+      context: .
+      dockerfile: ./apps/backend/Dockerfile.dev
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+      - "9229:9229" # Debugging port
+    volumes:
+      - ./apps/backend:/app/apps/backend
+      - ./packages:/app/packages
+      - /app/node_modules
+      - /app/apps/backend/node_modules
+    environment:
+      - DATABASE_URL=postgresql://stripe_poc:stripe_poc_password@postgres:5432/stripe_poc
+      - REDIS_URL=redis://redis:6379
+      - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
+      - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      - FRONTEND_URL=http://localhost:3001
+      - NODE_ENV=development
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: pnpm --filter backend dev
+
+  # Web Frontend - Next.js
+  web:
+    container_name: stripe-poc-web
+    build:
+      context: .
+      dockerfile: ./apps/web/Dockerfile.dev
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./apps/web:/app/apps/web
+      - ./packages:/app/packages
+      - /app/node_modules
+      - /app/apps/web/node_modules
+      - /app/apps/web/.next
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:3000
+      - NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=${STRIPE_PUBLISHABLE_KEY}
+      - NODE_ENV=development
+    depends_on:
+      - backend
+    command: pnpm --filter web dev
